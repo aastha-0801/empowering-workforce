@@ -1,0 +1,108 @@
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String      @id @default(cuid())
+  displayName     String
+  email           String?     @unique
+  passwordHash    String?
+  phone           String?
+  location        String?
+  careerInterests String?
+  isSample        Boolean     @default(false)
+  createdAt       DateTime    @default(now())
+  skills          UserSkill[]
+  savedJobs SavedJob[]
+}
+
+model Skill {
+  id        String             @id @default(cuid())
+  name      String             @unique
+  userLinks UserSkill[]
+  jobLinks  JobSkill[]
+  resources ResourceSkill[]
+}
+
+model SavedJob {
+  id        String   @id @default(cuid())
+  userId    String
+  jobId     String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, jobId])
+  @@index([jobId])
+}
+
+model UserSkill {
+  id           String   @id @default(cuid())
+  userId       String
+  skillId      String
+  evidenceNote String?
+  selfReported Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill        Skill    @relation(fields: [skillId], references: [id], onDelete: Restrict)
+
+  @@unique([userId, skillId])
+  @@index([skillId])
+}
+
+model Job {
+  id                    String     @id @default(cuid())
+  title                 String
+  company               String
+  location              String?
+  isSample              Boolean    @default(false)
+  createdAt             DateTime   @default(now())
+  description           String?    @db.Text
+  experienceRequirements String?   @db.VarChar(500)
+  sourceUrl             String?    @db.VarChar(2048)
+  dateCollected         DateTime?
+  sourceRestrictions    String?    @db.Text
+  requiredSkills        JobSkill[]
+}
+
+model JobSkill {
+  id              String  @id @default(cuid())
+  jobId           String
+  skillId         String
+  importance      Float   @default(1)
+  requirementType String  @default("required") @db.VarChar(30)
+  alternativeGroup String? @db.VarChar(50)
+  job             Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  skill           Skill   @relation(fields: [skillId], references: [id], onDelete: Restrict)
+
+  @@unique([jobId, skillId])
+  @@index([skillId])
+}
+
+model LearningResource {
+  id          String          @id @default(cuid())
+  title       String
+  provider    String?
+  url         String?
+  description String?
+  isSample    Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  skills      ResourceSkill[]
+}
+
+model ResourceSkill {
+  id         String           @id @default(cuid())
+  resourceId String
+  skillId    String
+  resource   LearningResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  skill      Skill            @relation(fields: [skillId], references: [id], onDelete: Restrict)
+
+  @@unique([resourceId, skillId])
+  @@index([skillId])
+}

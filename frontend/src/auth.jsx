@@ -1,0 +1,35 @@
+import { createContext, useContext, useEffect, useState } from 'react';
+
+export async function apiRequest(path, options = {}) {
+  const response = await fetch(path, { credentials: 'same-origin', ...options, headers: { ...(options.body ? { 'content-type': 'application/json' } : {}), ...options.headers } });
+  const body = response.status === 204 ? {} : await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(body?.error?.message || `Request failed (${response.status}).`);
+  return body;
+}
+const AuthContext = createContext(null);
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(null);
+  const [ready, setReady] = useState(false);
+  useEffect(() => { apiRequest('/api/auth/me').then(r => setUser(r.user)).catch(() => setUser(null)).finally(() => setReady(true)); }, []);
+  const signOut = async () => { await apiRequest('/api/auth/logout', { method: 'POST' }); setUser(null); };
+  return <AuthContext.Provider value={{ user, setUser, signOut, ready }}>{children}</AuthContext.Provider>;
+}
+export function useAuth() { return useContext(AuthContext); }
+export function AuthPage({ mode, go }) {
+  const { setUser } = useAuth();
+  const [form, setForm] = useState({ displayName: '', email: '', password: '' });
+  const [error, setError] = useState(''); const [busy, setBusy] = useState(false);
+  const isRegister = mode === 'register';
+  async function submit(event) { event.preventDefault(); setError(''); setBusy(true); try { const { user } = await apiRequest(`/api/auth/${isRegister ? 'register' : 'login'}`, { method: 'POST', body: JSON.stringify(form) }); setUser(user); go('/profile'); } catch (e) { setError(e.message); } finally { setBusy(false); } }
+  return <><div className="pageheading"><span className="eyebrow">ACCOUNT ACCESS</span><h1>{isRegister ? 'Create your account' : 'Sign in to continue'}</h1><p>Your profile and saved skills are stored by the application. Passwords are hashed on the server.</p></div><form className="card account-form" onSubmit={submit}>{isRegister && <label>Full name<input required maxLength="80" autoComplete="name" value={form.displayName} onChange={e=>setForm({...form,displayName:e.target.value})}/></label>}<label>Email<input type="email" required maxLength="254" autoComplete="email" value={form.email} onChange={e=>setForm({...form,email:e.target.value})}/></label><label>Password<input type="password" required minLength={isRegister?12:1} maxLength="128" autoComplete={isRegister?'new-password':'current-password'} value={form.password} onChange={e=>setForm({...form,password:e.target.value})}/>{isRegister&&<small>Use at least 12 characters.</small>}</label>{error&&<div className="api-error" role="alert">{error}</div>}<button className="primary" disabled={busy}>{busy?'Please wait…':isRegister?'Create account':'Sign in'}</button><button type="button" className="textbtn" onClick={()=>go(isRegister?'/login':'/register')}>{isRegister?'Already have an account? Sign in':'New here? Create an account'}</button></form></>;
+}
+export function ProfilePage() {
+ const { user, setUser, signOut, ready } = useAuth(); const [draft,setDraft]=useState(null); const [skill,setSkill]=useState({name:'',evidence:''}); const [edit,setEdit]=useState(null); const [error,setError]=useState(''); const [notice,setNotice]=useState('');
+ useEffect(()=>{if(user)setDraft({displayName:user.displayName||'',phone:user.phone||'',location:user.location||'',careerInterests:user.careerInterests||''});},[user]);
+ async function saveProfile(e){e.preventDefault();setError('');try{const r=await apiRequest('/api/profile',{method:'PATCH',body:JSON.stringify(draft)});setUser(r.user);setNotice('Profile saved.');}catch(x){setError(x.message)}}
+ async function saveSkill(e){e.preventDefault();setError('');try{const path=edit?`/api/profile/skills/${edit.id}`:'/api/profile/skills';const r=await apiRequest(path,{method:edit?'PATCH':'POST',body:JSON.stringify(skill)});const skills=[...(user.skills||[])];if(edit){const i=skills.findIndex(s=>s.id===edit.id);skills[i]=r.skill;}else skills.push(r.skill);setUser({...user,skills});setSkill({name:'',evidence:''});setEdit(null);setNotice('Skill saved.');}catch(x){setError(x.message)}}
+ async function removeSkill(id){try{await apiRequest(`/api/profile/skills/${id}`,{method:'DELETE'});setUser({...user,skills:user.skills.filter(s=>s.id!==id)});setNotice('Skill removed from your profile.')}catch(x){setError(x.message)}}
+ if(!ready)return <p className="api-status">Checking your sign-in…</p>;
+ if(!user)return <><div className="pageheading"><span className="eyebrow">USER PROFILE</span><h1>Sign in to manage your profile</h1><p>Create an account or sign in to save profile details and skill evidence.</p></div><div className="card"><button className="primary" onClick={()=>history.pushState({},'', '/login')||window.dispatchEvent(new PopStateEvent('popstate'))}>Sign in</button> <button className="outline" onClick={()=>history.pushState({},'', '/register')||window.dispatchEvent(new PopStateEvent('popstate'))}>Create account</button></div></>;
+ return <><div className="pageheading"><span className="eyebrow">USER PROFILE</span><h1>Your profile and skills</h1><p>Update details and keep skill evidence current; all changes are sent to the backend.</p></div>{error&&<div className="api-error" role="alert">{error}</div>}{notice&&<div className="notice" role="status">{notice}</div>}<div className="two-col profile-edit"><form className="card account-form" onSubmit={saveProfile}><div className="cardhead"><h3>Profile details</h3><button type="button" className="textbtn" onClick={()=>signOut().catch(e=>setError(e.message))}>Sign out</button></div>{draft&&[['displayName','Full name'],['phone','Phone'],['location','Preferred location'],['careerInterests','Career interests']].map(([k,label])=><label key={k}>{label}<input maxLength={k==='displayName'?80:120} required={k==='displayName'} value={draft[k]} onChange={e=>setDraft({...draft,[k]:e.target.value})}/></label>)}<label>Email<input value={user.email} readOnly/></label><button className="primary">Save profile</button></form><div className="card"><h3>Your skills</h3><form className="account-form skill-form" onSubmit={saveSkill}><label>Skill name<input required maxLength="80" value={skill.name} onChange={e=>setSkill({...skill,name:e.target.value})}/></label><label>Evidence note<input maxLength="500" value={skill.evidence} onChange={e=>setSkill({...skill,evidence:e.target.value})}/></label><button className="primary">{edit?'Update skill':'Add skill'}</button>{edit&&<button type="button" className="outline" onClick={()=>{setEdit(null);setSkill({name:'',evidence:''})}}>Cancel edit</button>}</form>{(user.skills||[]).map(s=><div className="skill-edit-row" key={s.id}><div><b>{s.name}</b><small>{s.evidence||'No evidence note'}</small></div><button className="textbtn" onClick={()=>{setEdit(s);setSkill({name:s.name,evidence:s.evidence||''})}}>Edit</button><button className="textbtn danger" onClick={()=>removeSkill(s.id)}>Delete</button></div>)}{!user.skills?.length&&<p className="muted">No saved skills yet. Add one above.</p>}</div></div></>;
+}

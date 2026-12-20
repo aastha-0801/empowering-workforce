@@ -1,0 +1,5 @@
+ALTER TABLE `User`
+  ADD COLUMN `passwordHash` VARCHAR(191) NULL,
+  ADD COLUMN `phone` VARCHAR(191) NULL,
+  ADD COLUMN `location` VARCHAR(191) NULL,
+  ADD COLUMN `careerInterests` VARCHAR(191) NULL;
